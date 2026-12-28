@@ -1,0 +1,26 @@
+name: Build mod
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Mendukung dua cara: file proyek langsung di repo, atau browser-mod.zip
+      - name: Siapkan proyek
+        run: |
+          if [ -f browser-mod.zip ]; then unzip -o browser-mod.zip -d proyek; else mkdir proyek && cp -r java src CMakeLists.txt manifest.json build.sh proyek/; fi
+      - name: Build
+        run: bash proyek/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser_mod
+          path: proyek/dist/browser_mod.levipack
+      - name: Rilis
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" proyek/dist/browser_mod.levipack --title "Build ${{ github.run_number }}" --notes "Build otomatis, belum diuji di perangkat."
