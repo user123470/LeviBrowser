@@ -31,5 +31,6 @@ PY
 echo "Selesai: dist/browser_mod.levipack"
 
 # Pastikan titik masuk mod benar-benar diekspor
-"$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D build/native/libbrowser_mod.so | grep -q ' T PLGetModRegistration'
+"$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D build/native/libbrowser_mod.so > build/symbols.txt
+grep -q ' T PLGetModRegistration' build/symbols.txt
 echo "Cek ekspor: OK"
