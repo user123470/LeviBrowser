@@ -17,6 +17,7 @@ import android.webkit.*;
 import android.widget.*;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashSet;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -32,6 +33,8 @@ public final class BrowserWindow {
     private static final int PILL = Color.rgb(86, 85, 92);
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final int MAX_WINDOWS = 3;
+    private static final int MAX_TABS = 5;
+    private static final int STRIP = Color.rgb(24, 23, 30);
     private static final ArrayList<BrowserWindow> windows = new ArrayList<BrowserWindow>();
 
     private final Activity activity;
@@ -40,19 +43,23 @@ public final class BrowserWindow {
     private final FrameLayout root;
     private final LinearLayout window;
     private final TextView bubble;
-    private final WebView web;
+    private WebView web; // the active tab
+    private final ArrayList<WebView> tabs = new ArrayList<WebView>();
+    private final ArrayList<TextView> tabLabels = new ArrayList<TextView>();
+    private final HashSet<WebView> desktopTabs = new HashSet<WebView>();
+    private LinearLayout tabStrip, tabList;
+    private ScrollView tabListScroll;
     private final EditText url;
     private final float density;
     private final int slot;
     private int x, y, w, h;
-    private TextView title;
     private LinearLayout menu;
     private TextView grip;
     private FrameLayout page;
     private LinearLayout toolbar;
     private View videoView;
     private WebChromeClient.CustomViewCallback videoCallback;
-    private boolean minimized, maximized, desktop;
+    private boolean minimized, maximized;
 
     /** Opens a first window, or restores the existing ones. */
     public static void open() { request(false); }
@@ -108,7 +115,8 @@ public final class BrowserWindow {
         } catch (Throwable t) {
             Log.w(TAG, "removeView", t);
         }
-        web.destroy();
+        for (WebView t : tabs) t.destroy();
+        tabs.clear();
     }
 
     private void bringToFront() {
@@ -169,29 +177,15 @@ public final class BrowserWindow {
         window.setPadding(dp(1), dp(1), dp(1), dp(1));
 
         LinearLayout strip = new LinearLayout(a);
-        strip.setGravity(Gravity.CENTER_VERTICAL);
-        title = text("  Browser " + (slot + 1));
-        title.setSingleLine(true);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setTextSize(11);
-        strip.addView(title, new LinearLayout.LayoutParams(0, dp(22), 1));
-        strip.addView(button("+", new Runnable() { public void run() { add(activity); } }));
+        strip.setGravity(Gravity.BOTTOM);
+        strip.setBackgroundColor(STRIP);
+        tabStrip = new LinearLayout(a);
+        tabStrip.setGravity(Gravity.BOTTOM);
+        strip.addView(tabStrip, new LinearLayout.LayoutParams(0, dp(26), 1));
         strip.addView(button("_", new Runnable() { public void run() { minimize(); } }));
         strip.addView(button("\u25A1", new Runnable() { public void run() { toggleMaximize(); } }));
         strip.addView(button("\u2715", new Runnable() { public void run() { destroy(); } }));
-        title.setOnTouchListener(new Drag(false));
         window.addView(strip);
-
-        web = new WebView(a);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
 
         LinearLayout bar = new LinearLayout(a);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -259,27 +253,10 @@ public final class BrowserWindow {
         window.addView(bar);
         toolbar = bar;
 
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {
-                // http/https only. Other schemes (intent:, market:, etc.) are blocked.
-                return !(u.startsWith("http://") || u.startsWith("https://"));
-            }
-            @Override public void onPageFinished(WebView v, String u) {
-                if (!url.hasFocus()) showAddress(u, false);
-            }
-            @Override public void doUpdateVisitedHistory(WebView v, String u, boolean reload) {
-                if (!url.hasFocus()) showAddress(u, false);
-            }
-        });
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override public void onReceivedTitle(WebView v, String t) { title.setText("  " + t); }
-            @Override public void onShowCustomView(View view, CustomViewCallback callback) { enterVideo(view, callback); }
-            @Override public void onHideCustomView() { exitVideo(); }
-        });
         // The menu lives inside the window: popup menus cannot attach to a panel window.
         page = new FrameLayout(a);
-        page.addView(web, new FrameLayout.LayoutParams(-1, -1));
         page.addView(buildMenu(), new FrameLayout.LayoutParams(dp(180), -2, Gravity.TOP | Gravity.RIGHT));
+        page.addView(buildTabList(), new FrameLayout.LayoutParams(-1, -1));
         window.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
 
         grip = text("\u25E2");
@@ -317,7 +294,7 @@ public final class BrowserWindow {
         applyBounds();
         wm.addView(root, lp);
         immersive();
-        web.loadUrl(HOME);
+        newTab();
     }
 
     private TextView text(String s) {
@@ -353,6 +330,8 @@ public final class BrowserWindow {
         menu = new LinearLayout(activity);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setBackgroundColor(PILL);
+        menuItem("New tab", new Runnable() { public void run() { newTab(); } });
+        menuItem("Change tab", new Runnable() { public void run() { showTabList(); } });
         menuItem("New window", new Runnable() { public void run() { add(activity); } });
         menuItem("Forward", new Runnable() { public void run() { if (web.canGoForward()) web.goForward(); } });
         menuItem("Reload", new Runnable() { public void run() { web.reload(); } });
@@ -398,6 +377,181 @@ public final class BrowserWindow {
         callback.onCustomViewHidden();
     }
 
+    private WebView createTab() {
+        WebView view = new WebView(activity);
+        WebSettings s = view.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        view.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {
+                // http/https only. Other schemes (intent:, market:, etc.) are blocked.
+                return !(u.startsWith("http://") || u.startsWith("https://"));
+            }
+            @Override public void onPageFinished(WebView v, String u) {
+                if (v == web && !url.hasFocus()) showAddress(u, false);
+            }
+            @Override public void doUpdateVisitedHistory(WebView v, String u, boolean reload) {
+                if (v == web && !url.hasFocus()) showAddress(u, false);
+            }
+        });
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override public void onReceivedTitle(WebView v, String t) {
+                int i = tabs.indexOf(v);
+                if (i >= 0 && i < tabLabels.size()) tabLabels.get(i).setText(tabName(v));
+            }
+            @Override public void onShowCustomView(View v, CustomViewCallback callback) { enterVideo(v, callback); }
+            @Override public void onHideCustomView() { exitVideo(); }
+        });
+        return view;
+    }
+
+    private void newTab() {
+        if (tabs.size() >= MAX_TABS) {
+            toast("Maximum " + MAX_TABS + " tabs per window");
+            return;
+        }
+        WebView view = createTab();
+        tabs.add(view);
+        page.addView(view, 0, new FrameLayout.LayoutParams(-1, -1));
+        view.loadUrl(HOME);
+        selectTab(view);
+    }
+
+    /** Shows one tab and pauses the others to save CPU. */
+    private void selectTab(WebView view) {
+        exitVideo();
+        url.clearFocus();
+        keyboard(false);
+        web = view;
+        for (WebView t : tabs) {
+            if (t == web) { t.setVisibility(View.VISIBLE); t.onResume(); }
+            else { t.setVisibility(View.GONE); t.onPause(); }
+        }
+        tabListScroll.setVisibility(View.GONE);
+        url.setText("");
+        showAddress(web.getUrl() != null ? web.getUrl() : HOME, false);
+        refreshTabs();
+    }
+
+    private void closeTab(WebView view) {
+        int i = tabs.indexOf(view);
+        if (i < 0) return;
+        // Closing the last tab closes the window, like Chrome.
+        if (tabs.size() == 1) { destroy(); return; }
+        if (view == web) exitVideo();
+        tabs.remove(i);
+        desktopTabs.remove(view);
+        page.removeView(view);
+        view.destroy();
+        boolean listOpen = tabListScroll.getVisibility() == View.VISIBLE;
+        if (view == web) selectTab(tabs.get(Math.min(i, tabs.size() - 1)));
+        else refreshTabs();
+        if (listOpen) showTabList();
+    }
+
+    private String tabName(WebView view) {
+        String t = view.getTitle();
+        return t == null || t.length() == 0 ? "New Tab" : t;
+    }
+
+    private TextView singleLine(String value, int size) {
+        TextView t = text(value);
+        t.setTextSize(size);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    private void refreshTabs() {
+        tabStrip.removeAllViews();
+        tabLabels.clear();
+        for (final WebView view : tabs) {
+            LinearLayout tab = new LinearLayout(activity);
+            tab.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(view == web ? BAR : STRIP);
+            float r = dp(9);
+            shape.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+            tab.setBackground(shape);
+            TextView label = singleLine(tabName(view), 11);
+            label.setPadding(dp(8), 0, 0, 0);
+            label.setGravity(Gravity.CENTER_VERTICAL);
+            // Tap to switch, drag to move the window.
+            label.setOnTouchListener(new Drag(false, new Runnable() {
+                public void run() { if (view != web) selectTab(view); bringToFront(); }
+            }));
+            tabLabels.add(label);
+            tab.addView(label, new LinearLayout.LayoutParams(0, dp(24), 1));
+            TextView close = text("\u2715");
+            close.setGravity(Gravity.CENTER);
+            close.setTextSize(10);
+            close.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { closeTab(view); }
+            });
+            tab.addView(close, new LinearLayout.LayoutParams(dp(22), dp(24)));
+            tabStrip.addView(tab, new LinearLayout.LayoutParams(0, dp(24), 1));
+        }
+        tabStrip.addView(button("+", new Runnable() { public void run() { newTab(); } }),
+                new LinearLayout.LayoutParams(dp(28), dp(24)));
+        // Empty space: keeps few tabs narrow and gives a handle to drag the window.
+        View space = new View(activity);
+        space.setOnTouchListener(new Drag(false));
+        tabStrip.addView(space, new LinearLayout.LayoutParams(0, dp(24), Math.max(0.3f, 3 - tabs.size())));
+    }
+
+    private View buildTabList() {
+        tabList = new LinearLayout(activity);
+        tabList.setOrientation(LinearLayout.VERTICAL);
+        tabListScroll = new ScrollView(activity);
+        tabListScroll.setBackgroundColor(BAR);
+        tabListScroll.setFillViewport(true);
+        tabListScroll.addView(tabList);
+        tabListScroll.setVisibility(View.GONE);
+        return tabListScroll;
+    }
+
+    private void showTabList() {
+        url.clearFocus();
+        keyboard(false);
+        tabList.removeAllViews();
+        listRow("+  New tab", null, new Runnable() { public void run() { newTab(); } });
+        listRow("\u2190  Back to page", null, new Runnable() {
+            public void run() { tabListScroll.setVisibility(View.GONE); }
+        });
+        for (final WebView view : tabs) {
+            String host = view.getUrl() == null ? null : Uri.parse(view.getUrl()).getHost();
+            String name = (view == web ? "\u25CF  " : "     ") + tabName(view) + (host == null ? "" : "  -  " + host);
+            listRow(name, view, new Runnable() { public void run() { selectTab(view); } });
+        }
+        tabListScroll.setVisibility(View.VISIBLE);
+    }
+
+    private void listRow(String name, final WebView tab, final Runnable action) {
+        LinearLayout row = new LinearLayout(activity);
+        TextView label = singleLine(name, 13);
+        label.setPadding(dp(12), 0, dp(4), 0);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { action.run(); }
+        });
+        row.addView(label, new LinearLayout.LayoutParams(0, dp(36), 1));
+        if (tab != null) {
+            TextView close = text("\u2715");
+            close.setGravity(Gravity.CENTER);
+            close.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { closeTab(tab); }
+            });
+            row.addView(close, new LinearLayout.LayoutParams(dp(40), dp(36)));
+        }
+        tabList.addView(row);
+    }
+
     private void showAddress(String u, boolean full) {
         if (u == null) return;
         String host = Uri.parse(u).getHost();
@@ -409,9 +563,9 @@ public final class BrowserWindow {
     }
 
     private void toggleDesktop() {
-        desktop = !desktop;
-        WebSettings s = web.getSettings();
-        s.setUserAgentString(desktop
+        boolean desktop = !desktopTabs.remove(web);
+        if (desktop) desktopTabs.add(web);
+        web.getSettings().setUserAgentString(desktop
                 ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
                 : null);
         web.reload();
@@ -523,10 +677,17 @@ public final class BrowserWindow {
             }
         };
 
+        private Runnable tap;
+
         Drag(boolean resize) { this.resize = resize; }
 
+        Drag(boolean resize, Runnable tap) { this.resize = resize; this.tap = tap; }
+
         public boolean onTouch(View v, MotionEvent e) {
-            if (maximized && !minimized) return true;
+            if (maximized && !minimized) {
+                if (tap != null && e.getActionMasked() == MotionEvent.ACTION_UP) UI.post(tap);
+                return true;
+            }
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = e.getRawX(); downY = e.getRawY();
@@ -554,7 +715,7 @@ public final class BrowserWindow {
                     break;
                 case MotionEvent.ACTION_UP:
                     if (!moved && minimized) restore();
-                    else if (!moved && !resize) UI.post(new Runnable() { public void run() { bringToFront(); } });
+                    else if (!moved && !resize) UI.post(tap != null ? tap : new Runnable() { public void run() { bringToFront(); } });
                     break;
             }
             return true;

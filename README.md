@@ -4,6 +4,7 @@ In-game web browser mod for LeviLauncher (Android), by **cihuyy**.
 
 ## Features
 - Up to 3 floating browser windows
+- Up to 5 tabs per window (tap a tab, or menu > Change tab)
 - Chrome-style address bar: back, site info, share, menu
 - Move, resize, minimize, fullscreen
 
