@@ -16,10 +16,10 @@ jobs:
         run: bash proyek/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: browser_mod
-          path: proyek/dist/browser_mod.levipack
+          name: LeviBrowser
+          path: proyek/dist/LeviBrowser.levipack
       - name: Release
         if: github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}" proyek/dist/browser_mod.levipack --title "Build ${{ github.run_number }}" --notes "Automated build, not yet tested on a device."
+        run: gh release create "build-${{ github.run_number }}" proyek/dist/LeviBrowser.levipack --title "Build ${{ github.run_number }}" --notes "Automated build, not yet tested on a device."

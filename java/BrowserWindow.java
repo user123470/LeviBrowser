@@ -26,12 +26,12 @@ import android.graphics.drawable.GradientDrawable;
 
 /** Floating browser windows. C++ calls open(), newWindow() and closeAll(). */
 public final class BrowserWindow {
-    private static final String TAG = "BrowserMod";
+    private static final String TAG = "LeviBrowser";
     private static final String HOME = "https://www.google.com";
     private static final int BAR = Color.rgb(42, 41, 50);
     private static final int PILL = Color.rgb(86, 85, 92);
     private static final Handler UI = new Handler(Looper.getMainLooper());
-    private static final int MAX_WINDOWS = 5;
+    private static final int MAX_WINDOWS = 3;
     private static final ArrayList<BrowserWindow> windows = new ArrayList<BrowserWindow>();
 
     private final Activity activity;
@@ -48,6 +48,8 @@ public final class BrowserWindow {
     private TextView title;
     private LinearLayout menu;
     private TextView grip;
+    private FrameLayout page;
+    private LinearLayout toolbar;
     private View videoView;
     private WebChromeClient.CustomViewCallback videoCallback;
     private boolean minimized, maximized, desktop;
@@ -255,6 +257,7 @@ public final class BrowserWindow {
             }
         }), new LinearLayout.LayoutParams(dp(32), dp(28)));
         window.addView(bar);
+        toolbar = bar;
 
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {
@@ -274,7 +277,7 @@ public final class BrowserWindow {
             @Override public void onHideCustomView() { exitVideo(); }
         });
         // The menu lives inside the window: popup menus cannot attach to a panel window.
-        FrameLayout page = new FrameLayout(a);
+        page = new FrameLayout(a);
         page.addView(web, new FrameLayout.LayoutParams(-1, -1));
         page.addView(buildMenu(), new FrameLayout.LayoutParams(dp(180), -2, Gravity.TOP | Gravity.RIGHT));
         window.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -380,23 +383,18 @@ public final class BrowserWindow {
         keyboard(false);
         menu.setVisibility(View.GONE);
         view.setBackgroundColor(Color.BLACK);
-        root.addView(view, new FrameLayout.LayoutParams(-1, -1));
-        window.setVisibility(View.INVISIBLE);
-        for (BrowserWindow b : windows) if (b != this) b.root.setVisibility(View.GONE);
-        update();
-        immersive();
+        toolbar.setVisibility(View.GONE);
+        page.addView(view, new FrameLayout.LayoutParams(-1, -1));
+        grip.bringToFront();
     }
 
     private void exitVideo() {
         if (videoView == null) return;
-        root.removeView(videoView);
+        page.removeView(videoView);
         videoView = null;
         WebChromeClient.CustomViewCallback callback = videoCallback;
         videoCallback = null;
-        window.setVisibility(View.VISIBLE);
-        for (BrowserWindow b : windows) b.root.setVisibility(View.VISIBLE);
-        update();
-        immersive();
+        toolbar.setVisibility(View.VISIBLE);
         callback.onCustomViewHidden();
     }
 
@@ -479,7 +477,7 @@ public final class BrowserWindow {
     }
 
     private void applyBounds() {
-        boolean full = videoView != null || (maximized && !minimized);
+        boolean full = maximized && !minimized;
         if (full) { lp.width = -1; lp.height = -1; }
         else if (minimized) { lp.width = dp(56); lp.height = dp(40); }
         else { lp.width = w; lp.height = h; }
@@ -494,6 +492,7 @@ public final class BrowserWindow {
         url.clearFocus();
         setFocusable2(false);
         minimized = true;
+        web.onPause();
         window.setVisibility(View.GONE);
         bubble.setVisibility(View.VISIBLE);
         update();
@@ -501,6 +500,7 @@ public final class BrowserWindow {
 
     private void restore() {
         minimized = false;
+        web.onResume();
         bubble.setVisibility(View.GONE);
         window.setVisibility(View.VISIBLE);
         update();
@@ -513,7 +513,15 @@ public final class BrowserWindow {
         private final boolean resize;
         private float downX, downY;
         private int startA, startB;
-        private boolean moved;
+        private boolean moved, pending;
+        private long lastUpdate;
+        private final Runnable apply = new Runnable() {
+            public void run() {
+                pending = false;
+                lastUpdate = android.os.SystemClock.uptimeMillis();
+                if (windows.contains(BrowserWindow.this)) update();
+            }
+        };
 
         Drag(boolean resize) { this.resize = resize; }
 
@@ -537,7 +545,12 @@ public final class BrowserWindow {
                         x = Math.max(0, Math.min(m.widthPixels - dp(56), startA + dx));
                         y = Math.max(0, Math.min(m.heightPixels - dp(40), startB + dy));
                     }
-                    update();
+                    // Resizing re-lays out the whole page, so do it less often than moving.
+                    if (!pending) {
+                        pending = true;
+                        long wait = (resize ? 100 : 16) - (android.os.SystemClock.uptimeMillis() - lastUpdate);
+                        UI.postDelayed(apply, Math.max(0, wait));
+                    }
                     break;
                 case MotionEvent.ACTION_UP:
                     if (!moved && minimized) restore();

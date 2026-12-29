@@ -3,14 +3,14 @@
 In-game web browser mod for LeviLauncher (Android), by **cihuyy**.
 
 ## Features
-- Up to 5 floating browser windows
+- Up to 3 floating browser windows
 - Chrome-style address bar: back, site info, share, menu
 - Move, resize, minimize, fullscreen
 
 ## Install
-1. Download `browser_mod.levipack` from Releases.
+1. Download `LeviBrowser.levipack` from Releases.
 2. LeviLauncher > Mods > Add Mod.
-3. In game, enable **Browser** in the Mod Menu.
+3. In game, enable **LeviBrowser** in the Mod Menu.
 
 ## Controls
 - **+WEB** (on-screen button) or **+**: open another window

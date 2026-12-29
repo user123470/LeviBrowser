@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(browser_mod LANGUAGES CXX)
+project(LeviBrowser LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 
 include(FetchContent)
@@ -16,9 +16,9 @@ file(WRITE ${CMAKE_BINARY_DIR}/stub.cpp "")
 add_library(preloader SHARED ${CMAKE_BINARY_DIR}/stub.cpp)
 target_link_options(preloader PRIVATE -Wl,-soname,libpreloader.so)
 
-add_library(browser_mod SHARED src/mod.cpp)
-target_include_directories(browser_mod PRIVATE ${sdk_SOURCE_DIR}/include
+add_library(LeviBrowser SHARED src/mod.cpp)
+target_include_directories(LeviBrowser PRIVATE ${sdk_SOURCE_DIR}/include
                            ${fmt_SOURCE_DIR}/include ${CMAKE_BINARY_DIR}/../gen)
-target_compile_definitions(browser_mod PRIVATE FMT_HEADER_ONLY=1)
-target_link_options(browser_mod PRIVATE -Wl,--no-as-needed -Wl,-z,max-page-size=16384)
-target_link_libraries(browser_mod PRIVATE preloader log)
+target_compile_definitions(LeviBrowser PRIVATE FMT_HEADER_ONLY=1)
+target_link_options(LeviBrowser PRIVATE -Wl,--no-as-needed -Wl,-z,max-page-size=16384)
+target_link_libraries(LeviBrowser PRIVATE preloader log)

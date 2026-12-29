@@ -19,18 +19,18 @@ PY
 cmake -S . -B build/native -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static \
   -DANDROID_ALLOW_UNDEFINED_SYMBOLS=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build/native --target browser_mod
+cmake --build build/native --target LeviBrowser
 
 python3 - <<'PY'
 import zipfile
-with zipfile.ZipFile("dist/browser_mod.levipack", "w", zipfile.ZIP_DEFLATED) as z:
-    z.writestr(zipfile.ZipInfo("browser_mod/"), b"")
-    z.write("manifest.json", "browser_mod/manifest.json")
-    z.write("build/native/libbrowser_mod.so", "browser_mod/libbrowser_mod.so")
+with zipfile.ZipFile("dist/LeviBrowser.levipack", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr(zipfile.ZipInfo("LeviBrowser/"), b"")
+    z.write("manifest.json", "LeviBrowser/manifest.json")
+    z.write("build/native/libLeviBrowser.so", "LeviBrowser/libLeviBrowser.so")
 PY
-echo "Done: dist/browser_mod.levipack"
+echo "Done: dist/LeviBrowser.levipack"
 
 # Make sure the mod entry point is exported
-"$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D build/native/libbrowser_mod.so > build/symbols.txt
+"$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D build/native/libLeviBrowser.so > build/symbols.txt
 grep -q ' T PLGetModRegistration' build/symbols.txt
 echo "Export check: OK"

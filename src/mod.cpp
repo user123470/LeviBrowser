@@ -6,12 +6,12 @@
 #include "pl/ModMenu.hpp"
 #include "dex_data.h"
 
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "BrowserMod", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "LeviBrowser", __VA_ARGS__)
 
 namespace {
 
-constexpr const char *kModule = "browser_mod";
-constexpr const char *kButton = "browser_mod_button";
+constexpr const char *kModule = "levibrowser";
+constexpr const char *kButton = "levibrowser_button";
 
 class BrowserMod {
 public:
@@ -22,7 +22,7 @@ public:
     }
 
     bool enable() {
-        bool module = pl::modmenu::ModuleBuilder(kModule, "Browser")
+        bool module = pl::modmenu::ModuleBuilder(kModule, "LeviBrowser")
                           .description("In-game web browser by cihuyy")
                           .modId(mModId)
                           .onToggle([this](std::string_view, bool on) { call(on ? "open" : "closeAll"); })
