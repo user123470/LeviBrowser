@@ -2,7 +2,7 @@
   "type": "preload-native",
   "name": "Browser Mod",
   "author": "cihuyy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "entry": "libbrowser_mod.so",
   "minecraft_versions": ["*"]
 }
