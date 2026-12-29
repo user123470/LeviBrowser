@@ -9,8 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Mendukung dua cara: file proyek langsung di repo, atau browser-mod.zip
-      - name: Siapkan proyek
+      - name: Prepare project
         run: |
           if [ -f browser-mod.zip ]; then unzip -o browser-mod.zip -d proyek; else mkdir proyek && cp -r java src CMakeLists.txt manifest.json build.sh proyek/; fi
       - name: Build
@@ -19,8 +18,8 @@ jobs:
         with:
           name: browser_mod
           path: proyek/dist/browser_mod.levipack
-      - name: Rilis
+      - name: Release
         if: github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}" proyek/dist/browser_mod.levipack --title "Build ${{ github.run_number }}" --notes "Build otomatis, belum diuji di perangkat."
+        run: gh release create "build-${{ github.run_number }}" proyek/dist/browser_mod.levipack --title "Build ${{ github.run_number }}" --notes "Automated build, not yet tested on a device."

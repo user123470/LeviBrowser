@@ -1,18 +1,21 @@
-# Browser Mod untuk LeviLauncher (Android)
+# LeviBrowser
 
-Browser web dalam jendela mengambang di dalam Minecraft Bedrock.
+In-game web browser mod for LeviLauncher (Android), by **cihuyy**.
 
-## Build
-Push ke GitHub. Actions membuat `browser_mod.levipack` dan menaruhnya di **Releases**.
+## Features
+- Up to 5 floating browser windows
+- Chrome-style address bar: back, site info, share, menu
+- Move, resize, minimize, fullscreen
 
-## Pasang
-1. Unduh `browser_mod.levipack` dari Releases.
-2. LeviLauncher > Mods > Add Mod, pilih file itu.
-3. Di game, buka Mod Menu dan aktifkan **Browser**.
+## Install
+1. Download `browser_mod.levipack` from Releases.
+2. LeviLauncher > Mods > Add Mod.
+3. In game, enable **Browser** in the Mod Menu.
 
-## Kontrol
-Geser judul = pindah, sudut kanan bawah = ubah ukuran, `_` = kecilkan,
-kotak = layar penuh, `X` = tutup, tombol **WEB** = buka lagi.
+## Controls
+- **+WEB** (on-screen button) or **+**: open another window
+- Drag the title to move, drag the bottom-right corner to resize
+- Tap a title to bring that window to the front
 
 ## Status
-Belum diuji di perangkat. Butuh Android 9+ arm64 dan LeviLauncher terbaru.
+Not yet tested on a device. Requires Android 9+ arm64.

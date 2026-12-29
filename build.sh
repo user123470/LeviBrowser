@@ -28,9 +28,9 @@ with zipfile.ZipFile("dist/browser_mod.levipack", "w", zipfile.ZIP_DEFLATED) as 
     z.write("manifest.json", "browser_mod/manifest.json")
     z.write("build/native/libbrowser_mod.so", "browser_mod/libbrowser_mod.so")
 PY
-echo "Selesai: dist/browser_mod.levipack"
+echo "Done: dist/browser_mod.levipack"
 
-# Pastikan titik masuk mod benar-benar diekspor
+# Make sure the mod entry point is exported
 "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D build/native/libbrowser_mod.so > build/symbols.txt
 grep -q ' T PLGetModRegistration' build/symbols.txt
-echo "Cek ekspor: OK"
+echo "Export check: OK"

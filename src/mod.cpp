@@ -23,24 +23,24 @@ public:
 
     bool enable() {
         bool module = pl::modmenu::ModuleBuilder(kModule, "Browser")
-                          .description("Browser web di dalam game")
+                          .description("In-game web browser by cihuyy")
                           .modId(mModId)
-                          .onToggle([this](std::string_view, bool on) { call(on ? "show" : "close"); })
+                          .onToggle([this](std::string_view, bool on) { call(on ? "open" : "closeAll"); })
                           .registerModule();
-        pl::modmenu::ButtonBuilder(kButton, "Tombol Browser")
+        pl::modmenu::ButtonBuilder(kButton, "New Web Window")
             .moduleId(kModule)
             .modId(mModId)
-            .label("WEB")
+            .label("+WEB")
             .behavior(pl::modmenu::ButtonBehavior::Click)
             .onEvent([this](std::string_view, pl::modmenu::ButtonEvent event, float) {
-                if (event == pl::modmenu::ButtonEvent::Click) call("show");
+                if (event == pl::modmenu::ButtonEvent::Click) call("newWindow");
             })
             .registerButton();
         return module;
     }
 
     bool disable() {
-        call("close");
+        call("closeAll");
         pl::modmenu::unregisterButton(kButton);
         pl::modmenu::unregisterModule(kModule);
         return true;
@@ -58,7 +58,7 @@ private:
         return true;
     }
 
-    // Memuat class Java dari dex yang tertanam di dalam .so.
+    // Loads the Java class from the dex embedded in this library.
     bool loadClass(JNIEnv *env) {
         if (mClass) return true;
         jclass loaderClass = env->FindClass("java/lang/ClassLoader");
@@ -96,7 +96,7 @@ private:
                 if (id) env->CallStaticVoidMethod(mClass, id);
                 failed(env);
             } else {
-                LOGE("gagal memuat UI Java");
+                LOGE("failed to load the Java UI");
             }
             env->PopLocalFrame(nullptr);
         }

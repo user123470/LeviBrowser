@@ -16,13 +16,23 @@ import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import android.widget.*;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
 
-/** Jendela browser mengambang. Dipakai lewat show() dan close() dari C++. */
+/** Floating browser windows. C++ calls open(), newWindow() and closeAll(). */
 public final class BrowserWindow {
     private static final String TAG = "BrowserMod";
     private static final String HOME = "https://www.google.com";
+    private static final int BAR = Color.rgb(42, 41, 50);
+    private static final int PILL = Color.rgb(86, 85, 92);
     private static final Handler UI = new Handler(Looper.getMainLooper());
-    private static BrowserWindow current;
+    private static final int MAX_WINDOWS = 5;
+    private static final ArrayList<BrowserWindow> windows = new ArrayList<BrowserWindow>();
 
     private final Activity activity;
     private final WindowManager wm;
@@ -33,38 +43,75 @@ public final class BrowserWindow {
     private final WebView web;
     private final EditText url;
     private final float density;
+    private final int slot;
     private int x, y, w, h;
-    private boolean minimized, maximized;
+    private TextView title;
+    private LinearLayout menu;
+    private boolean minimized, maximized, desktop;
 
-    public static void show() {
+    /** Opens a first window, or restores the existing ones. */
+    public static void open() { request(false); }
+
+    /** Always adds another window. */
+    public static void newWindow() { request(true); }
+
+    private static void request(final boolean addNew) {
         UI.post(new Runnable() {
             public void run() {
                 try {
                     Activity a = findActivity();
-                    if (a == null) { Log.e(TAG, "Activity tidak ketemu"); return; }
-                    if (current != null && current.activity != a) destroy();
-                    if (current == null) current = new BrowserWindow(a);
-                    else current.restore();
+                    if (a == null) { Log.e(TAG, "No activity found"); return; }
+                    if (!windows.isEmpty() && windows.get(0).activity != a) destroyAll();
+                    if (addNew || windows.isEmpty()) add(a);
+                    else for (BrowserWindow b : windows) b.restore();
                 } catch (Throwable t) {
-                    Log.e(TAG, "Gagal membuka browser", t);
+                    Log.e(TAG, "Could not open the browser", t);
                 }
             }
         });
     }
 
-    public static void close() {
-        UI.post(new Runnable() { public void run() { destroy(); } });
+    private static void add(Activity a) {
+        if (windows.size() >= MAX_WINDOWS) {
+            Toast.makeText(a, "Maximum " + MAX_WINDOWS + " browser windows", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int slot = 0;
+        while (slotUsed(slot)) slot++;
+        windows.add(new BrowserWindow(a, slot));
     }
 
-    private static void destroy() {
-        if (current == null) return;
+    private static boolean slotUsed(int slot) {
+        for (BrowserWindow b : windows) if (b.slot == slot) return true;
+        return false;
+    }
+
+    public static void closeAll() {
+        UI.post(new Runnable() { public void run() { destroyAll(); } });
+    }
+
+    private static void destroyAll() {
+        for (BrowserWindow b : new ArrayList<BrowserWindow>(windows)) b.destroy();
+    }
+
+    private void destroy() {
+        if (!windows.remove(this)) return;
+        keyboard(false);
         try {
-            current.wm.removeView(current.root);
+            wm.removeViewImmediate(root);
         } catch (Throwable t) {
             Log.w(TAG, "removeView", t);
         }
-        current.web.destroy();
-        current = null;
+        web.destroy();
+    }
+
+    private void bringToFront() {
+        if (!windows.contains(this) || windows.get(windows.size() - 1) == this) return;
+        windows.remove(this);
+        windows.add(this);
+        wm.removeViewImmediate(root);
+        wm.addView(root, lp);
+        immersive();
     }
 
     private static Activity findActivity() throws Exception {
@@ -88,11 +135,12 @@ public final class BrowserWindow {
 
     private int dp(int v) { return (int) (v * density + 0.5f); }
 
-    private BrowserWindow(Activity a) {
+    private BrowserWindow(Activity a, int index) {
+        slot = index;
         activity = a;
         wm = a.getWindowManager();
         density = a.getResources().getDisplayMetrics().density;
-        x = dp(40); y = dp(30); w = dp(420); h = dp(280);
+        x = dp(40 + slot * 32); y = dp(24 + slot * 24); w = dp(420); h = dp(280);
 
         root = new FrameLayout(a) {
             @Override public boolean dispatchTouchEvent(MotionEvent e) {
@@ -104,18 +152,22 @@ public final class BrowserWindow {
 
         window = new LinearLayout(a);
         window.setOrientation(LinearLayout.VERTICAL);
-        window.setBackgroundColor(Color.rgb(32, 32, 32));
+        window.setBackgroundColor(BAR);
         window.setPadding(dp(2), dp(2), dp(2), dp(2));
 
-        LinearLayout title = new LinearLayout(a);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = text("  Browser");
-        title.addView(name, new LinearLayout.LayoutParams(0, dp(32), 1));
-        title.addView(button("_", new Runnable() { public void run() { minimize(); } }));
-        title.addView(button("\u25A1", new Runnable() { public void run() { toggleMaximize(); } }));
-        title.addView(button("X", new Runnable() { public void run() { destroy(); } }));
-        name.setOnTouchListener(new Drag(false));
-        window.addView(title);
+        LinearLayout strip = new LinearLayout(a);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        title = text("  Browser " + (slot + 1));
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setTextSize(12);
+        strip.addView(title, new LinearLayout.LayoutParams(0, dp(28), 1));
+        strip.addView(button("+", new Runnable() { public void run() { add(activity); } }));
+        strip.addView(button("_", new Runnable() { public void run() { minimize(); } }));
+        strip.addView(button("\u25A1", new Runnable() { public void run() { toggleMaximize(); } }));
+        strip.addView(button("\u2715", new Runnable() { public void run() { destroy(); } }));
+        title.setOnTouchListener(new Drag(false));
+        window.addView(strip);
 
         web = new WebView(a);
         WebSettings s = web.getSettings();
@@ -129,12 +181,35 @@ public final class BrowserWindow {
         s.setDisplayZoomControls(false);
 
         LinearLayout bar = new LinearLayout(a);
-        bar.addView(button("<", new Runnable() { public void run() { if (web.canGoBack()) web.goBack(); } }));
-        bar.addView(button("R", new Runnable() { public void run() { web.reload(); } }));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(2), dp(4), dp(2), dp(4));
+        bar.addView(icon(Icon.BACK, "Back", new Runnable() {
+            public void run() { if (web.canGoBack()) web.goBack(); }
+        }), new LinearLayout.LayoutParams(dp(40), dp(36)));
+
+        LinearLayout pill = new LinearLayout(a);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(PILL);
+        shape.setCornerRadius(dp(18));
+        pill.setBackground(shape);
+        pill.addView(icon(Icon.TUNE, "Site info", new Runnable() {
+            public void run() {
+                String u = web.getUrl();
+                toast(u != null && u.startsWith("https://") && web.getCertificate() != null
+                        ? "HTTPS connection" : "Connection is not verified as secure");
+            }
+        }), new LinearLayout.LayoutParams(dp(36), dp(36)));
+
         url = new EditText(a);
         url.setSingleLine(true);
+        url.setBackground(null);
+        url.setPadding(dp(4), 0, dp(4), 0);
+        url.setGravity(Gravity.CENTER);
         url.setTextColor(Color.WHITE);
-        url.setTextSize(13);
+        url.setHintTextColor(Color.LTGRAY);
+        url.setHint("Search or type URL");
+        url.setTextSize(15);
         url.setSelectAllOnFocus(true);
         url.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
@@ -148,28 +223,52 @@ public final class BrowserWindow {
         url.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { keyboard(true); }
         });
-        bar.addView(url, new LinearLayout.LayoutParams(0, dp(40), 1));
-        bar.addView(button("Go", new Runnable() { public void run() { go(url.getText().toString()); } }));
+        // Like Chrome: show only the host until the address bar is being edited.
+        url.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean focused) {
+                url.setGravity(focused ? Gravity.CENTER_VERTICAL | Gravity.LEFT : Gravity.CENTER);
+                showAddress(web.getUrl(), focused);
+                if (focused) { url.selectAll(); keyboard(true); }
+            }
+        });
+        pill.addView(url, new LinearLayout.LayoutParams(0, dp(36), 1));
+        pill.addView(icon(Icon.SHARE, "Share", new Runnable() { public void run() { share(); } }),
+                new LinearLayout.LayoutParams(dp(36), dp(36)));
+        bar.addView(pill, new LinearLayout.LayoutParams(0, dp(36), 1));
+        bar.addView(icon(Icon.MORE, "More options", new Runnable() {
+            public void run() {
+                menu.setVisibility(menu.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            }
+        }), new LinearLayout.LayoutParams(dp(36), dp(36)));
         window.addView(bar);
 
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {
-                // Hanya http/https. Skema lain (intent:, market:, dll.) diblokir.
+                // http/https only. Other schemes (intent:, market:, etc.) are blocked.
                 return !(u.startsWith("http://") || u.startsWith("https://"));
             }
             @Override public void onPageFinished(WebView v, String u) {
-                if (!url.hasFocus()) url.setText(u);
+                if (!url.hasFocus()) showAddress(u, false);
+            }
+            @Override public void doUpdateVisitedHistory(WebView v, String u, boolean reload) {
+                if (!url.hasFocus()) showAddress(u, false);
             }
         });
-        web.setWebChromeClient(new WebChromeClient());
-        window.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onReceivedTitle(WebView v, String t) { title.setText("  " + t); }
+        });
+        // The menu lives inside the window: popup menus cannot attach to a panel window.
+        FrameLayout page = new FrameLayout(a);
+        page.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        page.addView(buildMenu(), new FrameLayout.LayoutParams(dp(180), -2, Gravity.TOP | Gravity.RIGHT));
+        window.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
 
         TextView grip = text("\u25E2 ");
         grip.setGravity(Gravity.RIGHT);
         grip.setOnTouchListener(new Drag(true));
         window.addView(grip, new LinearLayout.LayoutParams(-1, dp(24)));
 
-        bubble = text("WEB");
+        bubble = text("WEB " + (slot + 1));
         bubble.setGravity(Gravity.CENTER);
         bubble.setBackgroundColor(Color.rgb(0, 120, 215));
         bubble.setVisibility(View.GONE);
@@ -214,6 +313,78 @@ public final class BrowserWindow {
         return t;
     }
 
+    private View icon(int type, String label, final Runnable action) {
+        Icon v = new Icon(activity, type);
+        v.setContentDescription(label);
+        v.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View view) { action.run(); }
+        });
+        return v;
+    }
+
+    private View buildMenu() {
+        menu = new LinearLayout(activity);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setBackgroundColor(PILL);
+        menuItem("New window", new Runnable() { public void run() { add(activity); } });
+        menuItem("Forward", new Runnable() { public void run() { if (web.canGoForward()) web.goForward(); } });
+        menuItem("Reload", new Runnable() { public void run() { web.reload(); } });
+        menuItem("Home", new Runnable() { public void run() { web.loadUrl(HOME); } });
+        menuItem("Desktop / mobile site", new Runnable() { public void run() { toggleDesktop(); } });
+        menuItem("Copy link", new Runnable() { public void run() { copyLink(); } });
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(menu);
+        menu.setVisibility(View.GONE);
+        return scroll;
+    }
+
+    private void menuItem(String label, final Runnable action) {
+        TextView t = text(label);
+        t.setPadding(dp(12), 0, dp(12), 0);
+        t.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { menu.setVisibility(View.GONE); action.run(); }
+        });
+        menu.addView(t, new LinearLayout.LayoutParams(-1, dp(34)));
+    }
+
+    private void showAddress(String u, boolean full) {
+        if (u == null) return;
+        String host = Uri.parse(u).getHost();
+        url.setText(full || host == null ? u : host);
+    }
+
+    private void toast(String message) {
+        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void toggleDesktop() {
+        desktop = !desktop;
+        WebSettings s = web.getSettings();
+        s.setUserAgentString(desktop
+                ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+                : null);
+        web.reload();
+    }
+
+    private void copyLink() {
+        if (web.getUrl() == null) return;
+        ClipboardManager c = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        c.setPrimaryClip(ClipData.newPlainText("URL", web.getUrl()));
+        toast("Link copied");
+    }
+
+    private void share() {
+        if (web.getUrl() == null) return;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, web.getUrl());
+        try {
+            activity.startActivity(Intent.createChooser(send, "Share link"));
+        } catch (Throwable t) {
+            copyLink();
+        }
+    }
+
     private void go(String input) {
         String s = input.trim();
         if (s.length() == 0) return;
@@ -244,7 +415,7 @@ public final class BrowserWindow {
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
-    /** Fokus hanya diambil saat jendela disentuh, supaya kontrol game tetap jalan. */
+    /** Take focus only while the window is touched, so game controls keep working. */
     private void setFocusable2(boolean on) {
         int flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         if (((lp.flags & flag) == 0) == on) return;
@@ -279,6 +450,7 @@ public final class BrowserWindow {
         bubble.setVisibility(View.GONE);
         window.setVisibility(View.VISIBLE);
         update();
+        UI.post(new Runnable() { public void run() { bringToFront(); } });
     }
 
     private void toggleMaximize() { maximized = !maximized; update(); }
@@ -305,8 +477,8 @@ public final class BrowserWindow {
                     if (!moved) break;
                     android.util.DisplayMetrics m = activity.getResources().getDisplayMetrics();
                     if (resize) {
-                        w = Math.max(dp(240), Math.min(m.widthPixels, startA + dx));
-                        h = Math.max(dp(160), Math.min(m.heightPixels, startB + dy));
+                        w = Math.max(dp(260), Math.min(m.widthPixels, startA + dx));
+                        h = Math.max(dp(180), Math.min(m.heightPixels, startB + dy));
                     } else {
                         x = Math.max(0, Math.min(m.widthPixels - dp(56), startA + dx));
                         y = Math.max(0, Math.min(m.heightPixels - dp(40), startB + dy));
@@ -315,9 +487,53 @@ public final class BrowserWindow {
                     break;
                 case MotionEvent.ACTION_UP:
                     if (!moved && minimized) restore();
+                    else if (!moved && !resize) UI.post(new Runnable() { public void run() { bringToFront(); } });
                     break;
             }
             return true;
+        }
+    }
+
+    /** Toolbar icons drawn in code, on a 24x24 grid. */
+    private static final class Icon extends View {
+        static final int BACK = 0, TUNE = 1, SHARE = 2, MORE = 3;
+        private final int type;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Icon(Context c, int type) {
+            super(c);
+            this.type = type;
+            paint.setColor(Color.WHITE);
+            paint.setStrokeWidth(2);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float size = 20 * getResources().getDisplayMetrics().density;
+            c.translate((getWidth() - size) / 2, (getHeight() - size) / 2);
+            c.scale(size / 24, size / 24);
+            paint.setStyle(Paint.Style.STROKE);
+            if (type == BACK) {
+                c.drawLine(4, 12, 21, 12, paint);
+                c.drawLine(4, 12, 12, 4, paint);
+                c.drawLine(4, 12, 12, 20, paint);
+            } else if (type == TUNE) {
+                c.drawCircle(7, 7, 3, paint);
+                c.drawLine(12, 7, 21, 7, paint);
+                c.drawCircle(17, 17, 3, paint);
+                c.drawLine(3, 17, 12, 17, paint);
+            } else if (type == SHARE) {
+                c.drawLine(6, 12, 18, 5, paint);
+                c.drawLine(6, 12, 18, 19, paint);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawCircle(6, 12, 3.2f, paint);
+                c.drawCircle(18, 5, 3.2f, paint);
+                c.drawCircle(18, 19, 3.2f, paint);
+            } else {
+                paint.setStyle(Paint.Style.FILL);
+                c.drawCircle(12, 5, 2.2f, paint);
+                c.drawCircle(12, 12, 2.2f, paint);
+                c.drawCircle(12, 19, 2.2f, paint);
+            }
         }
     }
 }

@@ -3,15 +3,15 @@ project(browser_mod LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 
 include(FetchContent)
-# Hanya header yang dipakai, jadi SOURCE_SUBDIR diarahkan ke folder tanpa CMakeLists.
+# Only headers are needed, so SOURCE_SUBDIR points to a folder without CMakeLists.
 FetchContent_Declare(sdk GIT_REPOSITORY https://github.com/LiteLDev/preloader-android.git
                      GIT_TAG main SOURCE_SUBDIR include)
 FetchContent_Declare(fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git
                      GIT_TAG 11.2.0 SOURCE_SUBDIR include)
 FetchContent_MakeAvailable(sdk fmt)
 
-# Stub: hanya supaya mod tercatat bergantung pada libpreloader.so.
-# Simbol aslinya disediakan LeviLauncher saat runtime.
+# Stub: only records the dependency on libpreloader.so.
+# LeviLauncher provides the real symbols at runtime.
 file(WRITE ${CMAKE_BINARY_DIR}/stub.cpp "")
 add_library(preloader SHARED ${CMAKE_BINARY_DIR}/stub.cpp)
 target_link_options(preloader PRIVATE -Wl,-soname,libpreloader.so)
